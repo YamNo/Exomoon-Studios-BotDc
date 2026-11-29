@@ -1,0 +1,30 @@
+{
+  "name": "exomoon-helps",
+  "version": "1.0.0",
+  "description": "Exomoon Helps - Discord Voice Management & Soundboard Control System",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "deploy": "node src/deploy-commands.js",
+    "test": "node --test tests/*.test.js",
+    "lint:syntax": "node scripts/check-syntax.js"
+  },
+  "keywords": [
+    "discord",
+    "discord.js",
+    "voice-management",
+    "soundboard",
+    "exomoon-helps",
+    "sqlite"
+  ],
+  "license": "ISC",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "discord.js": "^14.28.1",
+    "dotenv": "^18.0.10",
+    "winston": "^3.19.0"
+  }
+}

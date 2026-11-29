@@ -1,0 +1,10 @@
+services:
+  exomoon-helps:
+    build: .
+    container_name: exomoon-helps
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./database:/app/database
+      - ./logs:/app/logs
