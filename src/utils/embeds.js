@@ -473,40 +473,6 @@ function buildSayConfirmationPayload({
 }
 
 /**
- * Builds the DM Components V2 payload received by a target user (does NOT reveal admin identity).
- */
-function buildDmRecipientPayload({ guildName, guildIcon = null, message }) {
-  const container = createComponentContainer({
-    accentColor: config.branding.colors.purple,
-    headerText: `### ✉️ Message from ${guildName}`,
-    bodyBlocks: [message],
-    thumbnailUrl: guildIcon,
-  });
-
-  return toV2Payload(container);
-}
-
-/**
- * Builds the ephemeral confirmation payload returned to the admin after /dm.
- */
-function buildDmDeliveredPayload({ targetUserId, asEmbed, moderatorId, preview }) {
-  const container = createComponentContainer({
-    accentColor: config.branding.colors.purple,
-    headerText: '### ✉️ EXOMOON HELPS — DIRECT MESSAGE DELIVERED',
-    bodyBlocks: [
-      [
-        `**Recipient:** <@${targetUserId}>`,
-        `**Format:** ${asEmbed ? 'Components V2 Card' : 'Plain Text'}`,
-        `**Sent By:** <@${moderatorId}>`,
-        `**Message Preview:** ${preview}`,
-      ].join('\n'),
-    ],
-  });
-
-  return toV2Payload(container);
-}
-
-/**
  * Builds the ephemeral admin summary Components V2 payload for /soundboard.
  */
 function buildSoundboardPayload(data) {
@@ -633,7 +599,7 @@ function buildSoundboardAnnouncementPayload({
 }
 
 /**
- * Builds a rich Components V2 announcement card for /announce and scheduled /remind dispatches.
+ * Builds a rich Components V2 announcement card for /announce dispatches.
  * Intentionally hides Admin identity.
  */
 function buildRichAnnouncementPayload({
@@ -711,67 +677,6 @@ function buildAnnounceConfirmationPayload({
   return toV2Payload(container);
 }
 
-/**
- * Builds an ephemeral confirmation/action card for /remind schedules.
- */
-function buildScheduleActionPayload({ heading, lines, color = config.branding.colors.purple }) {
-  const container = createComponentContainer({
-    accentColor: color,
-    headerText: heading,
-    bodyBlocks: [lines.join('\n')],
-  });
-
-  return toV2Payload(container);
-}
-
-/**
- * Builds an ephemeral list card for /remind list.
- */
-function buildScheduleListPayload({ guildName, schedules }) {
-  if (schedules.length === 0) {
-    const container = createComponentContainer({
-      accentColor: config.branding.colors.darkBlue,
-      headerText: '### ⏰ EXOMOON HELPS — JADWAL PENGINGAT',
-      bodyBlocks: ['Belum ada jadwal pengumuman/pengingat yang tersimpan di server ini.'],
-    });
-    return toV2Payload(container);
-  }
-
-  const blocks = schedules.slice(0, 10).map((item) => {
-    const status = item.enabled
-      ? '🟢 Aktif'
-      : item.schedule_type === 'once' && item.run_count > 0
-        ? '✅ Selesai'
-        : '⏸️ Dijeda';
-    const nextRun = item.next_run_at
-      ? formatDiscordTimestamp(item.next_run_at)
-      : 'Tidak ada jadwal berikutnya';
-    const ping = resolvePingConfiguration({
-      pingType: item.ping_type,
-      pingRoleId: item.ping_role_id,
-    }).pingText || 'Tidak ada';
-
-    return [
-      `**#${item.id} — ${item.title}** (${status})`,
-      `• **Jadwal:** ${item.schedule_label}`,
-      `• **Berikutnya:** ${nextRun}`,
-      `• **Channel:** <#${item.channel_id}> | **Ping:** ${ping} | **Terkirim:** ${item.run_count}x`,
-    ].join('\n');
-  });
-
-  if (schedules.length > 10) {
-    blocks.push(`*Menampilkan 10 dari ${schedules.length} jadwal terbaru.*`);
-  }
-
-  const container = createComponentContainer({
-    accentColor: config.branding.colors.darkBlue,
-    headerText: `### ⏰ EXOMOON HELPS — JADWAL PENGINGAT (${guildName})`,
-    bodyBlocks: blocks,
-  });
-
-  return toV2Payload(container);
-}
-
 module.exports = {
   formatJakartaTime,
   formatDiscordTimestamp,
@@ -787,12 +692,8 @@ module.exports = {
   buildClearResultPayload,
   buildSayAnnouncementPayload,
   buildSayConfirmationPayload,
-  buildDmRecipientPayload,
-  buildDmDeliveredPayload,
   buildSoundboardPayload,
   buildSoundboardAnnouncementPayload,
   buildRichAnnouncementPayload,
   buildAnnounceConfirmationPayload,
-  buildScheduleActionPayload,
-  buildScheduleListPayload,
 };

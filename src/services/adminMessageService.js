@@ -1,13 +1,10 @@
-const { PermissionFlagsBits, DiscordAPIError } = require('discord.js');
+const { PermissionFlagsBits } = require('discord.js');
 const { config } = require('../config/config');
 const { database } = require('../database/database');
 const { permissionService } = require('./permissionService');
 const { executeWithRateLimitRetry } = require('../utils/cooldown');
 const { checkMemberPermissions, sanitizeReason } = require('../utils/validators');
-const {
-  buildSayAnnouncementPayload,
-  buildDmRecipientPayload,
-} = require('../utils/embeds');
+const { buildSayAnnouncementPayload } = require('../utils/embeds');
 
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -266,128 +263,6 @@ class AdminMessageService {
       messageId: sent?.id || null,
       messageUrl: sent?.url || null,
       asEmbed,
-    };
-  }
-
-  /**
-   * Sends a Direct Message to a guild member as the bot.
-   */
-  async sendDirectMessage({
-    guild,
-    moderator,
-    targetUser,
-    message,
-    asEmbed = true,
-  }) {
-    const auth = this.permissions.canExecuteAdminCommand(guild, moderator, '`/dm`');
-    if (!auth.allowed) {
-      return { ok: false, isAccessDenied: true, reason: auth.reason };
-    }
-
-    if (!targetUser || !targetUser.id) {
-      return {
-        ok: false,
-        isAccessDenied: false,
-        reason: 'Target user could not be resolved.',
-      };
-    }
-
-    if (targetUser.bot) {
-      return {
-        ok: false,
-        isAccessDenied: false,
-        reason: 'You cannot send a Direct Message to a bot account.',
-      };
-    }
-
-    const memberInGuild =
-      guild.members?.cache?.get(targetUser.id) ||
-      (typeof guild.members?.fetch === 'function'
-        ? await guild.members.fetch(targetUser.id).catch(() => null)
-        : null);
-
-    if (!memberInGuild) {
-      return {
-        ok: false,
-        isAccessDenied: false,
-        reason: `<@${targetUser.id}> is not a member of this server.`,
-      };
-    }
-
-    const content = typeof message === 'string' ? message.trim() : '';
-    if (!content) {
-      return {
-        ok: false,
-        isAccessDenied: false,
-        reason: 'Message content cannot be empty.',
-      };
-    }
-
-    if (!asEmbed && content.length > 2000) {
-      return {
-        ok: false,
-        isAccessDenied: false,
-        reason: 'Plain text DM cannot exceed 2000 characters.',
-      };
-    }
-    if (asEmbed && content.length > 4000) {
-      return {
-        ok: false,
-        isAccessDenied: false,
-        reason: 'Embed DM cannot exceed 4000 characters.',
-      };
-    }
-
-    const guildIcon =
-      typeof guild.iconURL === 'function'
-        ? guild.iconURL({ extension: 'png', size: 256 })
-        : null;
-    const payload = asEmbed
-      ? buildDmRecipientPayload({
-          guildName: guild.name,
-          guildIcon,
-          message: content,
-        })
-      : { content };
-
-    try {
-      await executeWithRateLimitRetry(
-        () => targetUser.send(payload),
-        { maxRetries: config.voiceKick.kickAllMaxRetries, context: `DM(${targetUser.id})` }
-      );
-    } catch (error) {
-      if (
-        error?.code === 50007 ||
-        (error instanceof DiscordAPIError && error.code === 50007)
-      ) {
-        return {
-          ok: false,
-          isAccessDenied: false,
-          reason: `Cannot send DM to <@${targetUser.id}>. The user may have DMs disabled for this server or blocked the bot.`,
-        };
-      }
-      throw error;
-    }
-
-    const preview = content.length > 150 ? `${content.slice(0, 147)}...` : content;
-
-    this.db.logModerationAction({
-      guildId: guild.id,
-      moderatorId: moderator.id,
-      targetId: targetUser.id,
-      channelId: 'DM',
-      action: 'DM_USER',
-      details: {
-        asEmbed,
-        preview,
-      },
-    });
-
-    return {
-      ok: true,
-      targetUserId: targetUser.id,
-      asEmbed,
-      preview,
     };
   }
 }

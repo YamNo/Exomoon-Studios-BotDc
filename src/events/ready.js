@@ -1,6 +1,6 @@
 const { Events, ActivityType } = require('discord.js');
 const { database } = require('../database/database');
-const { schedulerService } = require('../services/schedulerService');
+const { modmailSystem } = require('../systems/modmail');
 const { cooldownManager } = require('../utils/cooldown');
 const logger = require('../utils/logger');
 
@@ -28,7 +28,7 @@ module.exports = {
       });
     }
 
-    schedulerService.start(client);
+    await modmailSystem.validateStartupConfig(client);
 
     const cleanupTimer = setInterval(() => {
       cooldownManager.cleanup();

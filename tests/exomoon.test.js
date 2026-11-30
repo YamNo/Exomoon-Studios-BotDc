@@ -19,18 +19,14 @@ const { PermissionService } = require('../src/services/permissionService');
 const { VoiceService } = require('../src/services/voiceService');
 const { SoundboardService } = require('../src/services/soundboardService');
 const { AdminMessageService, FOURTEEN_DAYS_MS } = require('../src/services/adminMessageService');
-const { SchedulerService } = require('../src/services/schedulerService');
-const { parseScheduleInput, computeNextCronRun } = require('../src/utils/scheduler');
 const { CooldownManager, executeWithRateLimitRetry } = require('../src/utils/cooldown');
 const { loadCommands } = require('../src/handlers/commandHandler');
 const { loadEvents } = require('../src/handlers/eventHandler');
 const voicekickCommand = require('../src/commands/moderation/voicekick');
 const soundboardCommand = require('../src/commands/soundboard/soundboard');
 const clearCommand = require('../src/commands/moderation/clear');
-const dmCommand = require('../src/commands/moderation/dm');
 const sayCommand = require('../src/commands/utility/say');
 const announceCommand = require('../src/commands/utility/announce');
-const remindCommand = require('../src/commands/utility/remind');
 
 /**
  * Extracts concatenated text from a Components V2 payload and verifies V2 flags.
@@ -531,7 +527,7 @@ test('Discord API Rate Limit retry helper recovers from 429 responses and locks 
   assert.equal(cm.acquireLock('kickall-lock'), true);
 });
 
-test('Command and event loaders register voicekick, clear, say, and dm and handle button confirmation flows safely', async () => {
+test('Command and event loaders register commands and handle button confirmation flows safely', async () => {
   const fakeClient = {
     onceCalls: [],
     onCalls: [],
@@ -546,9 +542,9 @@ test('Command and event loaders register voicekick, clear, say, and dm and handl
   const { commands, commandPayloads } = loadCommands(fakeClient);
   assert.deepEqual(
     [...commands.keys()].sort(),
-    ['announce', 'clear', 'dm', 'remind', 'say', 'soundboard', 'voicekick']
+    ['announce', 'clear', 'say', 'soundboard', 'voicekick']
   );
-  assert.equal(commandPayloads.length, 7);
+  assert.equal(commandPayloads.length, 5);
   const vkPayload = commandPayloads.find((p) => p.name === 'voicekick');
   assert.deepEqual(
     vkPayload.options.map((o) => o.name),
@@ -556,11 +552,16 @@ test('Command and event loaders register voicekick, clear, say, and dm and handl
   );
 
   const eventCount = loadEvents(fakeClient);
-  assert.equal(eventCount, 3);
+  assert.equal(eventCount, 5);
   assert.equal(fakeClient.onceCalls[0].name, Events.ClientReady);
   assert.deepEqual(
     fakeClient.onCalls.map((c) => c.name).sort(),
-    [Events.InteractionCreate, Events.VoiceStateUpdate].sort()
+    [
+      Events.ChannelDelete,
+      Events.InteractionCreate,
+      Events.MessageCreate,
+      Events.VoiceStateUpdate,
+    ].sort()
   );
 
   database.dbPath = ':memory:';
@@ -662,7 +663,7 @@ test('Command and event loaders register voicekick, clear, say, and dm and handl
   database.close();
 });
 
-test('AdminMessageService and commands handle /clear, /say, and /dm with SQLite audit logs and permission checks', async () => {
+test('AdminMessageService and commands handle /clear and /say with SQLite audit logs and permission checks', async () => {
   const db = new DatabaseService(':memory:').init();
   const perms = new PermissionService(db);
   const msgService = new AdminMessageService({ db, permissions: perms });
@@ -686,23 +687,6 @@ test('AdminMessageService and commands handle /clear, /say, and /dm with SQLite 
     tag: 'Member#0001',
     roles: [env.roles.everyoneRole, env.roles.memberRole],
   });
-  const botTarget = env.addMember({
-    id: 'bot-2',
-    tag: 'Bot2#0000',
-    roles: [env.roles.everyoneRole],
-    bot: true,
-  });
-
-  const dmSent = [];
-  regular.user.send = async (payload) => {
-    if (regular.__failDm50007) {
-      const err = new Error('Cannot send messages to this user');
-      err.code = 50007;
-      throw err;
-    }
-    dmSent.push(payload);
-    return { id: 'dm-msg-1' };
-  };
 
   const now = Date.now();
   const mockMessages = new Collection([
@@ -800,40 +784,11 @@ test('AdminMessageService and commands handle /clear, /say, and /dm with SQLite 
   assert.match(extractV2Text(channelSent[1]), /ANNOUNCEMENT/);
   assert.match(extractV2Text(channelSent[1]), /Event started!/);
 
-  // 4. /dm: rejects bots, delivers V2 card DM, handles 50007 gracefully
-  const dmBot = await msgService.sendDirectMessage({
-    guild: env.guild,
-    moderator: admin,
-    targetUser: botTarget.user,
-    message: 'hi',
-  });
-  assert.equal(dmBot.ok, false);
-
-  const dmOk = await msgService.sendDirectMessage({
-    guild: env.guild,
-    moderator: admin,
-    targetUser: regular.user,
-    message: 'Please check rules',
-    asEmbed: true,
-  });
-  assert.equal(dmOk.ok, true);
-  assert.match(extractV2Text(dmSent[0]), /Exomoon Community/);
-
-  regular.__failDm50007 = true;
-  const dmClosed = await msgService.sendDirectMessage({
-    guild: env.guild,
-    moderator: admin,
-    targetUser: regular.user,
-    message: 'Second DM',
-  });
-  assert.equal(dmClosed.ok, false);
-  assert.match(dmClosed.reason, /DMs disabled/);
-
   const logs = db.getModerationLogs(env.guild.id, 10);
-  assert.equal(logs.length, 4); // CLEAR + 2 SAY + 1 DM_USER
+  assert.equal(logs.length, 3); // CLEAR + 2 SAY
   assert.deepEqual(
     logs.map((l) => l.action).sort(),
-    ['CLEAR', 'DM_USER', 'SAY', 'SAY']
+    ['CLEAR', 'SAY', 'SAY']
   );
 
   // Command wrapper smoke checks
@@ -881,25 +836,6 @@ test('AdminMessageService and commands handle /clear, /say, and /dm with SQLite 
   };
   await sayCommand.execute(sayCmdIx);
   assert.match(extractV2Text(sayCmdIx.replyData), /SAY MESSAGE SENT/);
-
-  regular.__failDm50007 = false;
-  const dmCmdIx = {
-    guild: env.guild,
-    member: admin,
-    user: admin.user,
-    options: {
-      getUser: () => regular.user,
-      getString: () => 'Hello from admin',
-      getBoolean: () => false,
-    },
-    replyData: null,
-    async deferReply() { },
-    async editReply(p) {
-      this.replyData = p;
-    },
-  };
-  await dmCommand.execute(dmCmdIx);
-  assert.match(extractV2Text(dmCmdIx.replyData), /DIRECT MESSAGE DELIVERED/);
 
   database.close();
   db.close();
@@ -1265,166 +1201,4 @@ test('Interactive /announce Modal sends rich Components V2 card with banner, lin
   assert.match(extractV2Text(confirmReply), /PENGUMUMAN TERKIRIM/);
 
   database.close();
-});
-
-test('Scheduler parser and /remind system persist WIB schedules, dispatch due announcements, and prevent double runs', async () => {
-  // Reference time: 2026-12-01T05:00:00Z = 2026-12-01 12:00:00 WIB (Tuesday)
-  const refNow = new Date('2026-12-01T05:00:00.000Z');
-
-  const rel = parseScheduleInput('30m', refNow);
-  assert.equal(rel.ok, true);
-  assert.equal(rel.scheduleType, 'once');
-  assert.equal(rel.nextRunAt.toISOString(), '2026-12-01T05:30:00.000Z');
-
-  const exactWib = parseScheduleInput('2026-12-01 20:00', refNow);
-  assert.equal(exactWib.ok, true);
-  // 20:00 WIB = 13:00 UTC
-  assert.equal(exactWib.nextRunAt.toISOString(), '2026-12-01T13:00:00.000Z');
-
-  const daily = parseScheduleInput('harian 08:30', refNow);
-  assert.equal(daily.ok, true);
-  assert.equal(daily.scheduleType, 'daily');
-  // Next 08:30 WIB after 12:00 WIB Dec 1 is Dec 2 08:30 WIB = Dec 2 01:30 UTC
-  assert.equal(daily.nextRunAt.toISOString(), '2026-12-02T01:30:00.000Z');
-
-  const weekly = parseScheduleInput('mingguan sabtu 19:00', refNow);
-  assert.equal(weekly.ok, true);
-  assert.equal(weekly.scheduleType, 'weekly');
-  // Dec 1 2026 is Tuesday -> Saturday is Dec 5 19:00 WIB = Dec 5 12:00 UTC
-  assert.equal(weekly.nextRunAt.toISOString(), '2026-12-05T12:00:00.000Z');
-
-  const cronNext = computeNextCronRun('0 20 * * 5', refNow);
-  // Next Friday Dec 4 20:00 WIB = Dec 4 13:00 UTC
-  assert.equal(cronNext.toISOString(), '2026-12-04T13:00:00.000Z');
-
-  const pastErr = parseScheduleInput('2026-11-01 10:00', refNow);
-  assert.equal(pastErr.ok, false);
-
-  // Full SQLite + SchedulerService dispatch test
-  const db = new DatabaseService(':memory:').init();
-  const scheduler = new SchedulerService({ db });
-  const env = createMockGuild({
-    botPerms: [
-      PermissionFlagsBits.ViewChannel,
-      PermissionFlagsBits.SendMessages,
-      PermissionFlagsBits.EmbedLinks,
-    ],
-  });
-
-  const admin = env.addMember({
-    id: 'admin-1',
-    tag: 'Admin#0001',
-    roles: [env.roles.everyoneRole, env.roles.adminRole],
-  });
-
-  const dispatchedMessages = [];
-  const announceChannel = {
-    id: '1574210214654119983',
-    name: 'announcements',
-    guildId: env.guild.id,
-    type: ChannelType.GuildText,
-    isTextBased: () => true,
-    isThread: () => false,
-    permissionsFor(member) {
-      return member.id === env.botMember.id
-        ? new PermissionsBitField([
-            PermissionFlagsBits.ViewChannel,
-            PermissionFlagsBits.SendMessages,
-            PermissionFlagsBits.EmbedLinks,
-          ])
-        : member.permissions;
-    },
-    async send(payload) {
-      dispatchedMessages.push(payload);
-      return { id: `rem-${dispatchedMessages.length}` };
-    },
-  };
-  env.guild.channels.cache.set(announceChannel.id, announceChannel);
-
-  const createdOnce = await scheduler.createSchedule({
-    guild: env.guild,
-    targetChannel: announceChannel,
-    moderator: admin,
-    scheduleInput: '1m',
-    title: 'Pengingat Cepat',
-    message: 'Jangan lupa absen event!',
-    pingType: 'here',
-  });
-  assert.equal(createdOnce.ok, true);
-
-  const createdDaily = await scheduler.createSchedule({
-    guild: env.guild,
-    targetChannel: announceChannel,
-    moderator: admin,
-    scheduleInput: 'harian 20:00',
-    title: 'Reset Harian',
-    message: 'Server daily reset jam 20:00 WIB!',
-  });
-  assert.equal(createdDaily.ok, true);
-
-  // Simulate future time when createdOnce is due, but createdDaily is NOT yet due
-  const futureCheck = new Date(new Date(createdOnce.record.next_run_at).getTime() + 5000);
-  const fakeClient = {
-    guilds: { cache: new Collection([[env.guild.id, env.guild]]) },
-  };
-
-  const sentCount1 = await scheduler.processDueSchedules(fakeClient, futureCheck);
-  assert.equal(sentCount1, 1);
-  assert.equal(dispatchedMessages.length, 1);
-  assert.match(extractV2Text(dispatchedMessages[0]), /Pengingat Cepat/);
-  assert.match(extractV2Text(dispatchedMessages[0]), /@here/);
-
-  // Re-running tick at same time must NOT double-fire createdOnce
-  const sentCount2 = await scheduler.processDueSchedules(fakeClient, futureCheck);
-  assert.equal(sentCount2, 0);
-  const onceAfter = db.getScheduledAnnouncementById(createdOnce.record.id, env.guild.id);
-  assert.equal(onceAfter.enabled, 0);
-  assert.equal(onceAfter.run_count, 1);
-
-  // Pause & resume daily schedule, then delete
-  const paused = scheduler.toggleSchedule({
-    guild: env.guild,
-    moderator: admin,
-    scheduleId: createdDaily.record.id,
-  });
-  assert.equal(paused.ok, true);
-  assert.equal(paused.enabled, false);
-
-  const resumed = scheduler.toggleSchedule({
-    guild: env.guild,
-    moderator: admin,
-    scheduleId: createdDaily.record.id,
-  });
-  assert.equal(resumed.ok, true);
-  assert.equal(resumed.enabled, true);
-
-  const deleted = scheduler.deleteSchedule({
-    guild: env.guild,
-    moderator: admin,
-    scheduleId: createdDaily.record.id,
-  });
-  assert.equal(deleted.ok, true);
-
-  // Smoke check /remind add modal flow
-  const modalClient = { pendingModalSessions: new Map() };
-  let remindModal = null;
-  await remindCommand.execute({
-    guild: env.guild,
-    member: admin,
-    client: modalClient,
-    options: {
-      getSubcommand: () => 'add',
-      getString: (k) => (k === 'jadwal' ? 'mingguan minggu 20:00' : 'none'),
-      getRole: () => null,
-      getChannel: () => announceChannel,
-    },
-    async showModal(m) {
-      remindModal = m;
-    },
-  });
-  assert.ok(remindModal);
-  const rSessionId = remindModal.toJSON().custom_id.split(':')[1];
-  assert.ok(modalClient.pendingModalSessions.has(`remind:${rSessionId}`));
-
-  db.close();
 });

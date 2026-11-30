@@ -1,7 +1,6 @@
-const { Client, GatewayIntentBits, Collection } = require('discord.js');
+const { Client, GatewayIntentBits, Partials, Collection } = require('discord.js');
 const { config, validateConfig } = require('./config/config');
 const { database } = require('./database/database');
-const { schedulerService } = require('./services/schedulerService');
 const { loadCommands } = require('./handlers/commandHandler');
 const { loadEvents } = require('./handlers/eventHandler');
 const logger = require('./utils/logger');
@@ -16,7 +15,14 @@ async function startBot() {
   database.init();
 
   const client = new Client({
-    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates],
+    intents: [
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildVoiceStates,
+      GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.DirectMessages,
+      GatewayIntentBits.MessageContent,
+    ],
+    partials: [Partials.Channel, Partials.Message],
   });
 
   client.commands = new Collection();
@@ -31,11 +37,6 @@ async function startBot() {
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info(`Received ${signal}. Shutting down Exomoon Helps gracefully...`);
-    try {
-      schedulerService.stop();
-    } catch (err) {
-      logger.error('Error stopping scheduler service', { error: err.message });
-    }
     try {
       await client.destroy();
     } catch (err) {

@@ -131,48 +131,56 @@ class DatabaseService {
         ORDER BY id DESC
         LIMIT ?
       `),
-      insertScheduledAnnouncement: this.db.prepare(`
-        INSERT INTO scheduled_announcements (
-          guild_id, channel_id, created_by, schedule_type, schedule_expr,
-          schedule_label, title, message, banner_url, button_label, button_url,
-          ping_type, ping_role_id, enabled, next_run_at, last_run_at, run_count,
-          created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?)
+      insertModmailTicket: this.db.prepare(`
+        INSERT INTO modmail_tickets (
+          guild_id, user_id, user_tag, channel_id, opener_message_id,
+          status, created_at, closed_at, closed_by, closed_by_tag,
+          close_reason, message_count
+        ) VALUES (?, ?, ?, ?, ?, 'OPEN', ?, NULL, NULL, NULL, NULL, 0)
       `),
-      getScheduledAnnouncementById: this.db.prepare(`
-        SELECT * FROM scheduled_announcements
-        WHERE id = ? AND guild_id = ?
-      `),
-      getGuildScheduledAnnouncements: this.db.prepare(`
-        SELECT * FROM scheduled_announcements
-        WHERE guild_id = ?
-        ORDER BY enabled DESC, id DESC
-        LIMIT ?
-      `),
-      getDueScheduledAnnouncements: this.db.prepare(`
-        SELECT * FROM scheduled_announcements
-        WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?
-        ORDER BY next_run_at ASC
-      `),
-      updateScheduledRunState: this.db.prepare(`
-        UPDATE scheduled_announcements
-        SET enabled = ?,
-            next_run_at = ?,
-            last_run_at = ?,
-            run_count = run_count + 1,
-            updated_at = ?
+      getModmailTicketById: this.db.prepare(`
+        SELECT * FROM modmail_tickets
         WHERE id = ?
       `),
-      updateScheduledToggle: this.db.prepare(`
-        UPDATE scheduled_announcements
-        SET enabled = ?,
-            next_run_at = ?,
-            updated_at = ?
-        WHERE id = ? AND guild_id = ?
+      getOpenModmailTicketByUser: this.db.prepare(`
+        SELECT * FROM modmail_tickets
+        WHERE guild_id = ? AND user_id = ? AND status = 'OPEN'
+        LIMIT 1
       `),
-      deleteScheduledAnnouncement: this.db.prepare(`
-        DELETE FROM scheduled_announcements
-        WHERE id = ? AND guild_id = ?
+      getOpenModmailTicketByChannel: this.db.prepare(`
+        SELECT * FROM modmail_tickets
+        WHERE channel_id = ? AND status = 'OPEN'
+        LIMIT 1
+      `),
+      updateModmailOpenerMessage: this.db.prepare(`
+        UPDATE modmail_tickets
+        SET opener_message_id = ?
+        WHERE id = ?
+      `),
+      closeModmailTicketAtomic: this.db.prepare(`
+        UPDATE modmail_tickets
+        SET status = 'CLOSED',
+            closed_at = ?,
+            closed_by = ?,
+            closed_by_tag = ?,
+            close_reason = ?
+        WHERE id = ? AND status = 'OPEN'
+      `),
+      insertModmailMessage: this.db.prepare(`
+        INSERT OR IGNORE INTO modmail_messages (
+          ticket_id, sender_type, sender_id, sender_tag,
+          content, attachments_json, discord_message_id, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `),
+      incrementModmailMessageCount: this.db.prepare(`
+        UPDATE modmail_tickets
+        SET message_count = message_count + 1
+        WHERE id = ?
+      `),
+      getModmailMessagesByTicket: this.db.prepare(`
+        SELECT * FROM modmail_messages
+        WHERE ticket_id = ?
+        ORDER BY id ASC
       `),
     };
   }
@@ -339,95 +347,162 @@ class DatabaseService {
   }
 
   /**
-   * Creates a new scheduled announcement/reminder record and returns it.
+   * Creates a new OPEN Modmail ticket record.
+   * @param {{ guildId: string, userId: string, userTag: string, channelId: string, openerMessageId?: string | null, createdAt?: string }} data
    */
-  createScheduledAnnouncement(data) {
+  createModmailTicket({
+    guildId,
+    userId,
+    userTag,
+    channelId,
+    openerMessageId = null,
+    createdAt = new Date().toISOString(),
+  }) {
     this.#assertReady();
-    const now = new Date().toISOString();
-    const result = this.statements.insertScheduledAnnouncement.run(
-      data.guildId,
-      data.channelId,
-      data.createdBy,
-      data.scheduleType,
-      data.scheduleExpr,
-      data.scheduleLabel,
-      data.title,
-      data.message,
-      data.bannerUrl || null,
-      data.buttonLabel || null,
-      data.buttonUrl || null,
-      data.pingType || 'none',
-      data.pingRoleId || null,
-      data.enabled === false ? 0 : 1,
-      data.nextRunAt || null,
-      now,
-      now
+    const result = this.statements.insertModmailTicket.run(
+      guildId,
+      userId,
+      userTag,
+      channelId,
+      openerMessageId,
+      createdAt
     );
-    return this.getScheduledAnnouncementById(result.lastInsertRowid, data.guildId);
+    return this.getModmailTicketById(Number(result.lastInsertRowid));
   }
 
   /**
-   * Fetches a scheduled announcement by ID scoped to a guild.
+   * Fetches a Modmail ticket by ID.
+   * @param {number} ticketId
    */
-  getScheduledAnnouncementById(id, guildId) {
+  getModmailTicketById(ticketId) {
     this.#assertReady();
-    return this.statements.getScheduledAnnouncementById.get(id, guildId) || null;
+    return this.statements.getModmailTicketById.get(ticketId) || null;
   }
 
   /**
-   * Lists scheduled announcements for a guild.
+   * Fetches the active OPEN Modmail ticket for a user in a guild.
+   * @param {string} guildId
+   * @param {string} userId
    */
-  getGuildScheduledAnnouncements(guildId, limit = 25) {
+  getOpenModmailTicketByUser(guildId, userId) {
     this.#assertReady();
-    return this.statements.getGuildScheduledAnnouncements.all(guildId, limit);
+    return this.statements.getOpenModmailTicketByUser.get(guildId, userId) || null;
   }
 
   /**
-   * Fetches all enabled announcements whose next_run_at is due.
+   * Fetches the active OPEN Modmail ticket mapped to a Discord channel.
+   * @param {string} channelId
    */
-  getDueScheduledAnnouncements(nowIso = new Date().toISOString()) {
+  getOpenModmailTicketByChannel(channelId) {
     this.#assertReady();
-    return this.statements.getDueScheduledAnnouncements.all(nowIso);
+    return this.statements.getOpenModmailTicketByChannel.get(channelId) || null;
   }
 
   /**
-   * Updates run state after a scheduled announcement executes.
+   * Stores the opening message ID on an existing Modmail ticket.
+   * @param {number} ticketId
+   * @param {string} openerMessageId
    */
-  recordScheduledAnnouncementRun({ id, enabled, nextRunAt, lastRunAt }) {
+  setModmailOpenerMessageId(ticketId, openerMessageId) {
     this.#assertReady();
-    const now = new Date().toISOString();
-    this.statements.updateScheduledRunState.run(
-      enabled ? 1 : 0,
-      nextRunAt,
-      lastRunAt,
-      now,
-      id
-    );
-  }
-
-  /**
-   * Pauses or resumes a scheduled announcement.
-   */
-  toggleScheduledAnnouncement({ id, guildId, enabled, nextRunAt }) {
-    this.#assertReady();
-    const now = new Date().toISOString();
-    const res = this.statements.updateScheduledToggle.run(
-      enabled ? 1 : 0,
-      nextRunAt,
-      now,
-      id,
-      guildId
-    );
+    const res = this.statements.updateModmailOpenerMessage.run(openerMessageId, ticketId);
     return res.changes > 0;
   }
 
   /**
-   * Deletes a scheduled announcement.
+   * Atomically transitions an OPEN Modmail ticket to CLOSED so it cannot be closed twice.
+   * @param {{ ticketId: number, closedBy: string, closedByTag: string, closeReason?: string | null, closedAt?: string }} params
+   * @returns {{ closed: boolean, ticket: object | null }}
    */
-  deleteScheduledAnnouncement(id, guildId) {
+  closeModmailTicket({
+    ticketId,
+    closedBy,
+    closedByTag,
+    closeReason = null,
+    closedAt = new Date().toISOString(),
+  }) {
     this.#assertReady();
-    const res = this.statements.deleteScheduledAnnouncement.run(id, guildId);
-    return res.changes > 0;
+    const tx = this.db.transaction(() => {
+      const res = this.statements.closeModmailTicketAtomic.run(
+        closedAt,
+        closedBy,
+        closedByTag,
+        closeReason,
+        ticketId
+      );
+      const ticket = this.statements.getModmailTicketById.get(ticketId) || null;
+      return {
+        closed: res.changes === 1,
+        ticket,
+      };
+    });
+    return tx();
+  }
+
+  /**
+   * Persists a Modmail conversation message and increments message_count atomically.
+   * Deduplicates by discord_message_id when provided.
+   * @param {{
+   *   ticketId: number,
+   *   senderType: 'MEMBER' | 'ADMIN',
+   *   senderId: string,
+   *   senderTag: string,
+   *   content: string,
+   *   attachments?: Array<{ name: string, url: string, size?: number }> | null,
+   *   discordMessageId?: string | null,
+   *   createdAt?: string
+   * }} params
+   */
+  recordModmailMessage({
+    ticketId,
+    senderType,
+    senderId,
+    senderTag,
+    content,
+    attachments = null,
+    discordMessageId = null,
+    createdAt = new Date().toISOString(),
+  }) {
+    this.#assertReady();
+    const serializedAttachments =
+      Array.isArray(attachments) && attachments.length > 0
+        ? JSON.stringify(attachments)
+        : null;
+
+    const tx = this.db.transaction(() => {
+      const res = this.statements.insertModmailMessage.run(
+        ticketId,
+        senderType,
+        senderId,
+        senderTag,
+        content,
+        serializedAttachments,
+        discordMessageId,
+        createdAt
+      );
+      if (res.changes > 0) {
+        this.statements.incrementModmailMessageCount.run(ticketId);
+      }
+      return {
+        inserted: res.changes > 0,
+        id: res.changes > 0 ? Number(res.lastInsertRowid) : null,
+      };
+    });
+
+    return tx();
+  }
+
+  /**
+   * Fetches chronological conversation messages for a Modmail ticket.
+   * @param {number} ticketId
+   */
+  getModmailMessages(ticketId) {
+    this.#assertReady();
+    const rows = this.statements.getModmailMessagesByTicket.all(ticketId);
+    return rows.map((row) => ({
+      ...row,
+      attachments: safeJsonParse(row.attachments_json) || [],
+    }));
   }
 
   /**

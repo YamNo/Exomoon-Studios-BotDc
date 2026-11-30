@@ -81,27 +81,34 @@ function runMigrations(db) {
         timestamp TEXT NOT NULL
       );
 
-      CREATE TABLE IF NOT EXISTS scheduled_announcements (
+      DROP TABLE IF EXISTS scheduled_announcements;
+
+      CREATE TABLE IF NOT EXISTS modmail_tickets (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         guild_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        user_tag TEXT NOT NULL,
         channel_id TEXT NOT NULL,
-        created_by TEXT NOT NULL,
-        schedule_type TEXT NOT NULL,
-        schedule_expr TEXT NOT NULL,
-        schedule_label TEXT NOT NULL,
-        title TEXT NOT NULL,
-        message TEXT NOT NULL,
-        banner_url TEXT DEFAULT NULL,
-        button_label TEXT DEFAULT NULL,
-        button_url TEXT DEFAULT NULL,
-        ping_type TEXT NOT NULL DEFAULT 'none',
-        ping_role_id TEXT DEFAULT NULL,
-        enabled INTEGER NOT NULL DEFAULT 1,
-        next_run_at TEXT DEFAULT NULL,
-        last_run_at TEXT DEFAULT NULL,
-        run_count INTEGER NOT NULL DEFAULT 0,
+        opener_message_id TEXT DEFAULT NULL,
+        status TEXT NOT NULL DEFAULT 'OPEN',
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        closed_at TEXT DEFAULT NULL,
+        closed_by TEXT DEFAULT NULL,
+        closed_by_tag TEXT DEFAULT NULL,
+        close_reason TEXT DEFAULT NULL,
+        message_count INTEGER NOT NULL DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS modmail_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ticket_id INTEGER NOT NULL REFERENCES modmail_tickets(id) ON DELETE CASCADE,
+        sender_type TEXT NOT NULL,
+        sender_id TEXT NOT NULL,
+        sender_tag TEXT NOT NULL,
+        content TEXT NOT NULL,
+        attachments_json TEXT DEFAULT NULL,
+        discord_message_id TEXT DEFAULT NULL,
+        created_at TEXT NOT NULL
       );
 
       CREATE INDEX IF NOT EXISTS idx_soundboard_logs_guild_time
@@ -113,15 +120,29 @@ function runMigrations(db) {
       CREATE INDEX IF NOT EXISTS idx_moderation_logs_guild_time
         ON moderation_logs (guild_id, timestamp DESC, id DESC);
 
-      CREATE INDEX IF NOT EXISTS idx_scheduled_due
-        ON scheduled_announcements (enabled, next_run_at);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_modmail_active_user
+        ON modmail_tickets (guild_id, user_id)
+        WHERE status = 'OPEN';
 
-      CREATE INDEX IF NOT EXISTS idx_scheduled_guild
-        ON scheduled_announcements (guild_id, id DESC);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_modmail_active_channel
+        ON modmail_tickets (channel_id)
+        WHERE status = 'OPEN';
+
+      CREATE INDEX IF NOT EXISTS idx_modmail_tickets_status
+        ON modmail_tickets (guild_id, status, id DESC);
+
+      CREATE INDEX IF NOT EXISTS idx_modmail_messages_ticket
+        ON modmail_messages (ticket_id, id ASC);
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_modmail_messages_unique_discord
+        ON modmail_messages (ticket_id, discord_message_id)
+        WHERE discord_message_id IS NOT NULL;
     `);
 
     ensureColumn(db, 'guild_settings', 'last_updated_by', 'TEXT DEFAULT NULL');
     ensureColumn(db, 'soundboard_logs', 'details', 'TEXT DEFAULT NULL');
+    ensureColumn(db, 'modmail_tickets', 'opener_message_id', 'TEXT DEFAULT NULL');
+    ensureColumn(db, 'modmail_tickets', 'close_reason', 'TEXT DEFAULT NULL');
   });
 
   migrate();

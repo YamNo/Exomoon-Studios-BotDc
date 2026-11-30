@@ -15,39 +15,34 @@ Bot Discord administrasi server berbasis **Node.js**, **Discord.js v14 (`^14.28.
   - **Ping** (`here`, `everyone`, atau Role ID — bisa juga dipilih lewat opsi slash command)
 - Default terkirim ke channel `#📣・announcements` (`1574210214654119983`) dengan tampilan **Components V2** tanpa menampilkan identitas Admin.
 
-### 2. `/remind` (Schedule / Pengingat Otomatis ke `#1574210214654119983`)
-- `/remind add jadwal:<format> [ping] [role] [channel]` — Membuka Modal untuk membuat pengumuman/pengingat terjadwal dengan format fleksibel (WIB):
-  - Sekali (relatif): `15m`, `2h`, `1d`
-  - Sekali (WIB): `2026-12-01 20:00` atau `01-12-2026 20:00`
-  - Harian: `harian 08:00` / `daily 20:00`
-  - Mingguan: `mingguan senin 19:00` / `weekly friday 20:30`
-  - Cron 5-field (WIB): `0 20 * * 5`
-- `/remind list` — Lihat semua jadwal pengingat aktif/dijeda/selesai.
-- `/remind toggle id:<id>` — Pause / resume jadwal.
-- `/remind delete id:<id>` — Hapus jadwal permanen.
-- `/remind run id:<id>` — Kirim tes / eksekusi manual sekarang.
-
-### 3. `/soundboard` (`on`, `off`, `status`)
+### 2. `/soundboard` (`on`, `off`, `status`)
 - `/soundboard on [channel] [reason]` & `/soundboard off [channel] [reason]` — Balasan **Ephemeral (`Dismiss message`)** + pengumuman otomatis ke channel `1574210214654119983` tanpa menampilkan nama Admin.
 - `/soundboard status` — Ringkasan status Soundboard (ephemeral).
 
-### 4. `/voicekick all [reason]`
+### 3. `/voicekick all [reason]`
 - Mengeluarkan seluruh member non-admin dan non-bot dari semua Voice / Stage Channel dengan konfirmasi tombol `[ CONFIRM ]` / `[ CANCEL ]`, timeout 60 detik, anti double-execution, dan retry rate limit (`429`).
 
-### 5. `/clear`, `/say`, & `/dm`
+### 4. `/clear` & `/say`
 - `/clear amount:<1-100> [user] [reason]` — Menghapus pesan terbaru (menangani batas 14 hari `bulkDelete` Discord secara aman).
 - `/say message:<teks> [channel] [embed] [title]` — Mengirim pesan/pengumuman atas nama bot.
-- `/dm user:<@member> message:<teks> [embed]` — Mengirim DM ke member server melalui bot (menangani error `50007` DM tertutup).
+
+### 5. Modmail System (Otomatis via DM & Channel — Tanpa Slash Command)
+- Member DM bot → otomatis membuat channel privat `modmail-nama-member` di kategori `MODMAIL_CATEGORY_ID` (`1574210214654119980`), mengirim embed `MODMAIL SYSTEM`, dan mention role Admin (`1574210213970452507`).
+- Komunikasi dua arah real-time antara DM member dan channel Modmail (beserta identitas pengirim, avatar, timestamp, dan lampiran).
+- Tombol `[ 🔒 Tutup Tiket ]` dengan konfirmasi `[ ✅ Konfirmasi Tutup ]` / `[ ❌ Batal ]` khusus Admin, DM penutupan otomatis ke member, log penutupan + lampiran transcript `.txt` ke `MODMAIL_LOG_CHANNEL_ID`, dan penyimpanan SQLite persisten.
 
 ---
 
-## Kebutuhan Permission Bot
+## Kebutuhan Permission & Intent Bot
+
+Aktifkan **Privileged Gateway Intent** berikut di **Discord Developer Portal → Bot**:
+- **Message Content Intent** *(wajib untuk membaca balasan Admin di channel Modmail)*
 
 Berikan permission berikut pada role bot di server:
-- `View Channels`
-- `Send Messages` & `Embed Links` *(termasuk di channel `1574210214654119983`)*
-- `Manage Roles` *(Manage Permissions pada Voice Channel untuk `/soundboard`)*
-- `Manage Messages` & `Read Message History` *(untuk `/clear`)*
+- `View Channels` & `Manage Channels` *(membuat/mengelola channel Modmail di kategori)*
+- `Send Messages`, `Embed Links`, & `Attach Files` *(termasuk di channel `1574210214654119983` & channel log Modmail)*
+- `Manage Roles` *(Manage Permissions pada Voice Channel untuk `/soundboard` & overwrites Modmail)*
+- `Manage Messages` & `Read Message History` *(untuk `/clear` & Modmail)*
 - `Move Members` *(untuk `/voicekick all`)*
 
 ---
@@ -62,8 +57,12 @@ Berikan permission berikut pada role bot di server:
    ```env
    DISCORD_TOKEN=your_bot_token
    CLIENT_ID=your_application_client_id
-   GUILD_ID=optional_guild_id
+   GUILD_ID=your_guild_id
    SOUNDBOARD_ANNOUNCE_CHANNEL_ID=1574210214654119983
+   MODMAIL_CATEGORY_ID=1574210214654119980
+   MODMAIL_ADMIN_ROLE_ID=1574210213970452507
+   MODMAIL_LOG_CHANNEL_ID=ISI_SENDIRI
+   MODMAIL_EMBED_COLOR=#5865F2
    ```
 3. Deploy slash command ke Discord:
    ```bash

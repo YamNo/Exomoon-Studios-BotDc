@@ -3,9 +3,50 @@ const dotenv = require('dotenv');
 
 dotenv.config({ quiet: true });
 
+/**
+ * Parses an optional Discord Snowflake ID, returning null for empty or placeholder values.
+ * @param {string | undefined | null} rawValue
+ * @returns {string | null}
+ */
+function parseOptionalSnowflake(rawValue) {
+  const trimmed = typeof rawValue === 'string' ? rawValue.trim() : '';
+  if (!trimmed || /^isi_sendiri$/i.test(trimmed)) {
+    return null;
+  }
+  return /^\d{17,20}$/.test(trimmed) ? trimmed : null;
+}
+
+/**
+ * Parses a hex/numeric color string (e.g. "#5865F2", "0x5865F2") into a 24-bit integer.
+ * @param {string | number | undefined | null} rawColor
+ * @param {number} fallback
+ * @returns {number}
+ */
+function parseEmbedColor(rawColor, fallback = 0x5865f2) {
+  if (typeof rawColor === 'number' && Number.isInteger(rawColor)) {
+    return rawColor >= 0 && rawColor <= 0xffffff ? rawColor : fallback;
+  }
+
+  const trimmed = typeof rawColor === 'string' ? rawColor.trim() : '';
+  if (!trimmed) return fallback;
+
+  const normalized = trimmed.startsWith('#')
+    ? trimmed.slice(1)
+    : trimmed.toLowerCase().startsWith('0x')
+      ? trimmed.slice(2)
+      : trimmed;
+
+  if (!/^[0-9a-f]{1,6}$/i.test(normalized)) {
+    return fallback;
+  }
+
+  const parsed = Number.parseInt(normalized, 16);
+  return Number.isNaN(parsed) ? fallback : parsed;
+}
+
 const config = {
   discord: {
-    token: (process.env.DISCORD_TOKEN || '').trim(),
+    token: (process.env.DISCORD_TOKEN || process.env.BOT_TOKEN || '').trim(),
     clientId: (process.env.CLIENT_ID || '').trim(),
     guildId: (process.env.GUILD_ID || '').trim(),
   },
@@ -28,6 +69,24 @@ const config = {
     announceChannelId: (
       process.env.SOUNDBOARD_ANNOUNCE_CHANNEL_ID || '1574210214654119983'
     ).trim(),
+  },
+  modmail: {
+    categoryId:
+      parseOptionalSnowflake(
+        process.env.MODMAIL_CATEGORY_ID || process.env.CATEGORY_ID
+      ) || '1574210214654119980',
+    adminRoleId:
+      parseOptionalSnowflake(
+        process.env.MODMAIL_ADMIN_ROLE_ID || process.env.ADMIN_ROLE_ID
+      ) || '1574210213970452507',
+    logChannelId: parseOptionalSnowflake(
+      process.env.MODMAIL_LOG_CHANNEL_ID || process.env.LOG_CHANNEL_ID
+    ),
+    embedColor: parseEmbedColor(
+      process.env.MODMAIL_EMBED_COLOR || process.env.EMBED_COLOR,
+      0x5865f2
+    ),
+    maxAttachmentUploadBytes: 8 * 1024 * 1024,
   },
   branding: {
     name: 'Exomoon Helps',
@@ -69,4 +128,6 @@ function validateConfig(options = {}) {
 module.exports = {
   config,
   validateConfig,
+  parseOptionalSnowflake,
+  parseEmbedColor,
 };

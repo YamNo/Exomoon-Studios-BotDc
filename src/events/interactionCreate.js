@@ -1,5 +1,6 @@
 const { Events } = require('discord.js');
 const { buildErrorPayload } = require('../utils/embeds');
+const { modmailSystem } = require('../systems/modmail');
 const logger = require('../utils/logger');
 
 /**
@@ -64,12 +65,7 @@ module.exports = {
 
     if (interaction.isModalSubmit()) {
       const [modalPrefix, sessionId] = interaction.customId.split(':');
-      const commandName =
-        modalPrefix === 'announce_modal'
-          ? 'announce'
-          : modalPrefix === 'remind_modal'
-            ? 'remind'
-            : null;
+      const commandName = modalPrefix === 'announce_modal' ? 'announce' : null;
 
       if (!commandName) return;
 
@@ -112,6 +108,25 @@ module.exports = {
     }
 
     if (interaction.isButton()) {
+      if (interaction.customId.startsWith('modmail:')) {
+        try {
+          await modmailSystem.handleButtonInteraction(interaction);
+        } catch (error) {
+          logger.error('Error handling Modmail button interaction', {
+            customId: interaction.customId,
+            guildId: interaction.guildId,
+            userId: interaction.user?.id,
+            error: error.message,
+            stack: error.stack,
+          });
+          await safeReplyError(interaction, {
+            message: 'Terjadi error saat memproses tombol Modmail.',
+            details: error.message,
+          });
+        }
+        return;
+      }
+
       const [prefix, , sessionId] = interaction.customId.split(':');
       if (prefix !== 'voicekick_all') return;
 
