@@ -83,6 +83,15 @@ function runMigrations(db) {
 
       DROP TABLE IF EXISTS scheduled_announcements;
 
+      CREATE TABLE IF NOT EXISTS starboard_messages (
+        source_message_id TEXT PRIMARY KEY,
+        source_channel_id TEXT NOT NULL,
+        starboard_message_id TEXT DEFAULT NULL,
+        starboard_channel_id TEXT NOT NULL,
+        guild_id TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS modmail_tickets (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         guild_id TEXT NOT NULL,

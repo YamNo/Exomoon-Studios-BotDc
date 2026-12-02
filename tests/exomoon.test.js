@@ -552,7 +552,7 @@ test('Command and event loaders register commands and handle button confirmation
   );
 
   const eventCount = loadEvents(fakeClient);
-  assert.equal(eventCount, 5);
+  assert.equal(eventCount, 7);
   assert.equal(fakeClient.onceCalls[0].name, Events.ClientReady);
   assert.deepEqual(
     fakeClient.onCalls.map((c) => c.name).sort(),
@@ -560,6 +560,8 @@ test('Command and event loaders register commands and handle button confirmation
       Events.ChannelDelete,
       Events.InteractionCreate,
       Events.MessageCreate,
+      Events.MessageReactionAdd,
+      Events.MessageReactionRemove,
       Events.VoiceStateUpdate,
     ].sort()
   );

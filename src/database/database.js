@@ -131,6 +131,27 @@ class DatabaseService {
         ORDER BY id DESC
         LIMIT ?
       `),
+      insertStarboardMessage: this.db.prepare(`
+        INSERT OR IGNORE INTO starboard_messages (
+          source_message_id, source_channel_id, starboard_message_id,
+          starboard_channel_id, guild_id, created_at
+        ) VALUES (?, ?, NULL, ?, ?, ?)
+      `),
+      getStarboardMessage: this.db.prepare(`
+        SELECT source_message_id, source_channel_id, starboard_message_id,
+               starboard_channel_id, guild_id, created_at
+        FROM starboard_messages
+        WHERE source_message_id = ?
+      `),
+      updateStarboardMessage: this.db.prepare(`
+        UPDATE starboard_messages
+        SET starboard_message_id = ?
+        WHERE source_message_id = ?
+      `),
+      deleteStarboardMessage: this.db.prepare(`
+        DELETE FROM starboard_messages
+        WHERE source_message_id = ?
+      `),
       insertModmailTicket: this.db.prepare(`
         INSERT INTO modmail_tickets (
           guild_id, user_id, user_tag, channel_id, opener_message_id,
@@ -344,6 +365,33 @@ class DatabaseService {
   getModerationLogs(guildId, limit = 20) {
     this.#assertReady();
     return this.statements.getModerationLogs.all(guildId, limit);
+  }
+
+  reserveStarboardMessage({ sourceMessageId, sourceChannelId, starboardChannelId, guildId }) {
+    this.#assertReady();
+    const result = this.statements.insertStarboardMessage.run(
+      sourceMessageId,
+      sourceChannelId,
+      starboardChannelId,
+      guildId,
+      new Date().toISOString()
+    );
+    return result.changes === 1;
+  }
+
+  getStarboardMessage(sourceMessageId) {
+    this.#assertReady();
+    return this.statements.getStarboardMessage.get(sourceMessageId) || null;
+  }
+
+  setStarboardMessageId(sourceMessageId, starboardMessageId) {
+    this.#assertReady();
+    return this.statements.updateStarboardMessage.run(starboardMessageId, sourceMessageId).changes > 0;
+  }
+
+  deleteStarboardMessage(sourceMessageId) {
+    this.#assertReady();
+    return this.statements.deleteStarboardMessage.run(sourceMessageId).changes > 0;
   }
 
   /**
