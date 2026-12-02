@@ -23,9 +23,6 @@ function createStarboardEnv() {
         payload,
         pinned: false,
         deleted: false,
-        async pin() {
-          posted.pinned = true;
-        },
         async delete() {
           posted.deleted = true;
           messages.delete(posted.id);
@@ -82,14 +79,14 @@ function createStarboardEnv() {
   return { db, system, source, reaction, starboardChannel, sentMessages };
 }
 
-test('Starboard posts and pins a starred message with its image', async (t) => {
+test('Starboard posts a starred message with its image without pinning', async (t) => {
   const env = createStarboardEnv();
   t.after(() => env.db.close());
 
   await env.system.handleReactionAdd(env.reaction, { bot: false });
 
   assert.equal(env.sentMessages.length, 1);
-  assert.equal(env.sentMessages[0].pinned, true);
+  assert.equal(env.sentMessages[0].pinned, false);
   assert.match(env.sentMessages[0].payload.embeds[0].data.description, /Pesan yang dibintangi/);
   assert.equal(env.sentMessages[0].payload.embeds[0].data.image.url, 'https://cdn.example.com/image.png');
   assert.equal(env.db.getStarboardMessage(env.source.id).starboard_message_id, 'star-1');
@@ -105,7 +102,7 @@ test('Starboard does not duplicate a source message', async (t) => {
   assert.equal(env.sentMessages.length, 1);
 });
 
-test('Starboard deletes the pinned post when the last star is removed', async (t) => {
+test('Starboard deletes the post when the last star is removed', async (t) => {
   const env = createStarboardEnv();
   t.after(() => env.db.close());
 

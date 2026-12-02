@@ -1,0 +1,1 @@
+- Prefers starboard posts to be sent without being pinned. Confidence: 0.95

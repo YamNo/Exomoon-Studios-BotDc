@@ -62,8 +62,7 @@ class StarboardSystem {
         iconURL: source.author.displayAvatarURL(),
       })
       .setDescription(source.content ? source.content.slice(0, 4096) : '*Pesan berisi lampiran*')
-      .addFields({ name: 'Sumber', value: `[Lihat pesan](${source.url}) di <#${source.channelId}>` })
-      .setTimestamp(source.createdAt);
+      .addFields({ name: 'Sumber', value: `[Lihat pesan](${source.url}) di <#${source.channelId}>` });
 
     if (image) embed.setImage(image.url);
     if (attachments.length > (image ? 1 : 0)) {
@@ -86,11 +85,6 @@ class StarboardSystem {
       throw error;
     }
 
-    try {
-      await starboardMessage.pin();
-    } catch (error) {
-      logger.warn(`Could not pin starboard message ${starboardMessage.id}: ${error.message}`);
-    }
   }
 
   async handleReactionRemove(reaction) {
